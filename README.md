@@ -847,6 +847,7 @@ tools/check.sh page          # the page in Chromium (Playwright: npm ci and npx 
 tools/check.sh replace       # FastYuv replaced from its source (needs github.com); add aot for the AOT build
 tools/check.sh package       # the npm package packed and installed in a test site in Chromium (after native)
 tools/check.sh wasm samples/with-audio-320x240-25.mp4   # only the samples named (the files to refuse and without AAC all)
+tools/check.sh native wasm part=1/3   # a part of the samples, each sample in exactly one (CI's daily run)
 ```
 
 - **native** (`tools/NativeCheck`): for each sample, first the core library's `YuvVideo` against FFmpeg's description
@@ -1078,7 +1079,9 @@ which wasm interpreted 19 min 10 s, wasm AOT 5 min, replace 2 min 10 s, native 1
   anything deploys: `pages.yml` runs native, AOT, the page and replace on every push to `main`, and the daily run all
   of it.
 - **Every day on `main`, and by hand** (`ci.yml`, `schedule` and `workflow_dispatch`): all of it, wasm interpreted on
-  every sample and replace with AOT included.
+  every sample and replace with AOT included, in four jobs at once. `aot` is native on every sample, wasm AOT, the page,
+  the npm package and replace; `interpreted-1` to `-3` are native and wasm interpreted on a part of the samples each
+  (`tools/check.sh`'s `part=1/3`: Sintel's trailer, a third of the time, then the rest dealt out over the other two).
 - **A push to `main`** (`.github/workflows/pages.yml`; `ci.yml` doesn't run on it): `main` needn't be up to date with a
   pull request before it merges, so this checks the merged tree before it deploys. Native on every sample, wasm AOT on
   every sample (that publish is the bundle deployed, copied out as it is, not a second one), the page in Chromium on

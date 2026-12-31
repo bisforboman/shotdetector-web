@@ -75,7 +75,8 @@ ShotDetector (Waiting).
 
 ### The checks
 
-Two gaps found while bumping ManagedCodecs to 0.19.0 (#172), the owner's choice through AskUserQuestion, 2026-11-22.
+Found while bumping ManagedCodecs to 0.19.0 (#172; the owner's choice through AskUserQuestion, 2026-11-22), and in the
+daily CI run (2026-12-31).
 
 - A run on threads in the page check that never ends
   - Why: the page check stalled in two of four full runs (all four Chromium only, Firefox skipped), both on
@@ -93,18 +94,21 @@ Two gaps found while bumping ManagedCodecs to 0.19.0 (#172), the owner's choice 
   - Done when: a stall, should it come again, names its step and the page's state within minutes, not at the job's
     limit; and its cause is found and fixed here or reported upstream.
   - Not: skipping, retrying or loosening the steps that stalled.
-  - Status: Open
+  - Status: Open (2026-12-31: #170, open since 2026-11-13, traces a hang of the threaded runtime to a deadlock in the
+    emscripten .NET 10 is built with; land it first, it may be this one's cause)
 
-- The daily CI run over its 120 minutes
-  - Why: `ci.yml`'s daily run on `main` (every sample, every tier) has hit the job's `timeout-minutes: 120` and been
-    cancelled on most days since 2026-11-02; the one that passed since, 2026-11-07, took 1 h 57 min. On 2026-11-21 it
-    was cancelled in "WebAssembly check, interpreted" (every sample under Node, `SAMPLES` empty on a schedule), which
-    printed nothing for 1 h 43 min: by the passing run's time it looks like a run grown past its budget rather than a
-    hang, but nothing it prints shows which. So `main` hasn't been checked in full since 2026-11-07.
-  - Where: .github/workflows/ci.yml (the daily run's budget, or its tiers split across jobs); tools/check.sh's wasm
-    check (a line per sample, so a slow one or a hang shows where it is).
-  - Done when: the daily run passes on `main` within its limit, and the wasm check prints its progress.
-  - Not: fewer samples in the daily run.
+- A stopped deinterlaced run's own cut on its last frame, and a sample that differs each time it is made
+  - Why: the daily CI run of 2026-12-26 failed on `tone-cuts-320x240-25.mp4`'s `deinterlace-on` run, interpreted,
+    resumed and stopped again at frame 318: its shots ended [302,317], [318,318], where the whole run has [302,318] and
+    the next from 319. The same commit passed on other days, because the sample isn't the same file: its last shot is
+    `cellauto` without a `random_seed`, so each job makes another (11, 13 and 15 shots in three jobs' `deinterlace-on`),
+    and only some have a cut just after the stop. A stopped deinterlaced run's last frame is deinterlaced as a file's
+    last (yadif has no next frame), so its scores differ from the whole run's, which `checkStopped` allows in the stats
+    but not in the shots: probably how the cut came a frame early.
+  - Where: tools/make-samples.sh (a seed for `cellauto`); app-check.mjs's `checkStopped`, on a sample that has the case.
+  - Done when: the sample's video is the same each time it is made, the cut's cause is confirmed on a file that shows
+    it, and the check either allows exactly that cut or the core is fixed.
+  - Not: only the seed, which would hide the case.
   - Status: Open
 
 ## Waiting

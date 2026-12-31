@@ -150,8 +150,9 @@ await runMain();
 const NO_AUDIO = 'The file has no audio track.';
 const ffmpeg = () => LoadedAssemblies().filter(name => name.startsWith('FFmpeg'));
 const atStart = ffmpeg();
-let failed = false;
-const fail = message => { console.error(message); failed = true; };
+// What failed: told as it comes, and again at the end, where it isn't lost among thousands of lines.
+const failures = [];
+const fail = message => { console.error(message); failures.push(message); };
 // A run's CSVs against the whole run's: where they differ, the first differing rows told (tools/csv-diff.mjs: frame,
 // column, the two values; an ::error annotation under GitHub Actions), named for the whole run's file and `what`.
 const csvFile = (sample, run, kind) => join(outDir, `${basename(sample, extname(sample))}.${run}.${kind}.csv`);
@@ -370,7 +371,8 @@ if (byRuns.length > 0) {
     ? 'No FFmpeg assembly loaded at all.'
     : `No FFmpeg assembly loaded by the runs (loaded at start: ${atStart.join(', ')}).`);
 }
-process.exit(failed ? 1 : 0);
+if (failures.length > 0) console.error(`\n${failures.length} failed:\n${failures.join('\n')}`);
+process.exit(failures.length > 0 ? 1 : 0);
 
 // The run stopped half-way (at the first pause from half its frames): Detect's result for the frames read, as if the
 // file ended there. Its stats CSV is the whole run's rows up to there, since a frame's stats depend only on the frames

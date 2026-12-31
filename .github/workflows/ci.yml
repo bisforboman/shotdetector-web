@@ -18,10 +18,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  # A pull request: one job, build, the check main requires. The daily run, and one by hand: four at once, as the
+  # interpreted check of every sample alone takes up to two hours. aot is what a pull request runs in full, and FastYuv
+  # replaced; interpreted-1 to -3 each check a part of the samples (tools/check.sh's part=), every sample in one of them.
+  checks:
+    name: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(github.event_name == 'pull_request' && '["build"]' || '["aot", "interpreted-1", "interpreted-2", "interpreted-3"]') }}
     runs-on: ubuntu-24.04
-    # The daily run of everything publishes each bundle twice since the threaded one (decision 2026-10-30-threads.md),
-    # and the npm package an interpreted bundle more (twice with FastYuv replaced).
+    # aot publishes each bundle twice since the threaded one (decision 2026-10-30-threads.md), and the npm package an
+    # interpreted bundle more (twice with FastYuv replaced).
     timeout-minutes: 120
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -38,11 +46,13 @@ jobs:
       # build is the required check, so a pull request that needs none still runs it and passes without the checks (not
       # paths-ignore: the check would never report). checks: the native check and what it needs; page: the page's smoke
       # test in Chromium too; wasm: the WebAssembly checks too, which compare against the native run, with the smoke
-      # test on their AOT bundle. Anything but a pull request runs all of it.
+      # test on their AOT bundle. Anything but a pull request runs all of it, in its jobs: interpreted and aot say which of
+      # the WebAssembly checks this job runs, part which samples (empty: all).
       - name: What the change touches
         id: scope
         env:
           EVENT: ${{ github.event_name }}
+          JOB: ${{ matrix.job }}
         run: |
           if [[ $EVENT != pull_request ]] || ! git rev-parse -q --verify HEAD^2 > /dev/null; then
             tier=all; echo "Every check ($EVENT)."
@@ -51,7 +61,9 @@ jobs:
           fi
           echo "checks=$([[ $tier != none ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "page=$([[ $tier == page || $tier == all ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "wasm=$([[ $tier == all ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "interpreted=$([[ $tier == all && $JOB != aot ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "aot=$([[ $tier == all && $JOB != interpreted-* ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "part=$([[ $JOB == interpreted-* ]] && echo "part=${JOB#interpreted-}/3")" >> "$GITHUB_OUTPUT"
           case $tier in
             none) echo "Nothing a check can see changed: no check runs." ;;
             native) echo "Only files the native check alone covers changed: native, no WebAssembly check." ;;
@@ -85,7 +97,7 @@ jobs:
       # Playwright for the page's smoke test, pinned by tools/page-check's lockfile, and the Chromium and Firefox of that
       # version (Firefox: the page check's resume across a reload there).
       - name: Install Playwright, Chromium and Firefox
-        if: steps.scope.outputs.page == 'true'
+        if: steps.scope.outputs.page == 'true' && steps.scope.outputs.part == ''
         working-directory: tools/page-check
         run: |
           npm ci
@@ -134,47 +146,48 @@ jobs:
         if: steps.scope.outputs.checks == 'true'
         env:
           SHOTDETECTOR_FFMPEG_LIBS: ${{ steps.ffmpeg.outputs.bin }}
-        run: tools/check.sh native
+          PART: ${{ steps.scope.outputs.part }}
+        run: tools/check.sh native $PART
 
       # Interpreted, the runtime loads an assembly only when code needs it, so this is where "no FFmpeg assembly loaded
       # at all" holds. On a pull request one short MP4 with audio (the audio pass is on the path) and one AVI with audio
-      # (MJPEG and the AVI's headers, another assembly's path), the files to refuse and those without AAC; every sample once a day and by hand. The AOT check below, what the page deploys,
-      # runs every sample on every pull request.
+      # (MJPEG and the AVI's headers, another assembly's path), the files to refuse and those without AAC; every sample once a day and by hand, a part in each
+      # interpreted job. The AOT check below, what the page deploys, runs every sample on every pull request.
       - name: WebAssembly check, interpreted
-        if: steps.scope.outputs.wasm == 'true'
+        if: steps.scope.outputs.interpreted == 'true'
         env:
-          SAMPLES: ${{ github.event_name == 'pull_request' && 'samples/with-audio-320x240-25.mp4 samples/mjpeg-mp3-320x240-25.avi' || '' }}
+          SAMPLES: ${{ steps.scope.outputs.part || 'samples/with-audio-320x240-25.mp4 samples/mjpeg-mp3-320x240-25.avi' }}
         run: tools/check.sh wasm $SAMPLES
 
       # The page in Chromium (tools/page-check) on the bundle this step publishes, the one Pages deploys; then the npm
       # package from the same AOT bundles and an interpreted one, packed and installed into a test site in Chromium
       # (tools/page-check/package-check.mjs; decision 2026-11-02-npm-package.md).
       - name: WebAssembly check, the page and the npm package, AOT
-        if: steps.scope.outputs.wasm == 'true'
+        if: steps.scope.outputs.aot == 'true'
         run: tools/check.sh wasm page package aot
 
       # What npm publish would send, without sending it: the real publish is npm.yml's, on a tag.
       - name: The npm package, a dry run of npm publish
-        if: steps.scope.outputs.wasm == 'true'
+        if: steps.scope.outputs.aot == 'true'
         working-directory: out/package
         run: npm publish --dry-run --provenance=false 2>&1 | tail -n 25 | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Only the page's own files changed: the page in Chromium on an interpreted publish, which builds faster.
       - name: The page in Chromium, interpreted
-        if: steps.scope.outputs.page == 'true' && steps.scope.outputs.wasm != 'true'
+        if: steps.scope.outputs.page == 'true' && steps.scope.outputs.aot != 'true' && steps.scope.outputs.interpreted != 'true'
         run: tools/check.sh page
 
       # LGPL-2.1: a FastYuv built from its source replaces the package's in a rebuilt bundle, and runs (README, Licensing);
       # and in the npm package rebuilt with it, every bundle. Not on a pull request: pages.yml runs the bundle's before
       # every deploy, npm.yml the package's before every publish.
       - name: FastYuv replaced from its source, AOT, the page's and the npm package's
-        if: steps.scope.outputs.wasm == 'true' && github.event_name != 'pull_request'
+        if: steps.scope.outputs.aot == 'true' && github.event_name != 'pull_request'
         run: tools/check.sh replace package aot
 
       - name: Results
         if: always() && steps.scope.outputs.checks == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: results
+          name: ${{ matrix.job == 'build' && 'results' || format('results-{0}', matrix.job) }}
           path: out/
           if-no-files-found: ignore

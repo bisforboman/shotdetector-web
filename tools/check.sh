@@ -25,10 +25,12 @@
 #   replace: LGPL-2.1, FastYuv replaceable: one built from its source at the package's tag, with a visible change, in a
 #           bundle rebuilt with -p:FastYuvAssembly, must be the one that runs (tools/replace-check.mjs).
 #
-# Usage: tools/check.sh [native] [wasm] [page] [package] [replace] [aot] [<sample.mp4|.avi|.webm>...]
+# Usage: tools/check.sh [native] [wasm] [page] [package] [replace] [aot] [part=<n>/<of>] [<sample.mp4|.avi|.webm>...]
 #   (default: native wasm; aot: the wasm and replace bundles compiled ahead of time; samples named: only those, instead
 #   of every samples/*.mp4, *.avi and *.webm, the files to refuse and those without AAC still all: CI's interpreted check on a pull
-#   request, README "Checks". wasm compares the files of the samples it ran, so native may have run more.)
+#   request, README "Checks". wasm compares the files of the samples it ran, so native may have run more.
+#   part=<n>/<of>: one part of all the samples, each sample in exactly one: Sintel's trailer, a third of the interpreted
+#   check's time, is the first part, the rest are dealt out over the others: CI's daily run, a job each.)
 #   Needs samples/ (tools/make-samples.sh), SHOTDETECTOR_FFMPEG_LIBS (an FFmpeg 8.1 shared build's folder, also on
 #   LD_LIBRARY_PATH) for native, Node plus the wasm-tools workload (dotnet workload install wasm-tools) for wasm, page
 #   and replace, Playwright and its Chromium and Firefox for page (npm ci in tools/page-check, then npx playwright
@@ -36,7 +38,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-native=false wasm=false page=false package=false replace=false aot=false
+native=false wasm=false page=false package=false replace=false aot=false part=
 samples=()
 for arg in "$@"; do
   case $arg in
@@ -46,10 +48,13 @@ for arg in "$@"; do
     package) package=true ;;
     replace) replace=true ;;
     aot) aot=true ;;
+    part=*) [[ $arg =~ ^part=([1-9])/([2-9])$ && ${BASH_REMATCH[1]} -le ${BASH_REMATCH[2]} ]] || { echo "Not a part (part=1/3): $arg" >&2; exit 2; }
+      part=${BASH_REMATCH[1]} parts=${BASH_REMATCH[2]} ;;
     *.mp4 | *.avi | *.webm) [[ -f $arg ]] || { echo "No such sample: $arg" >&2; exit 2; }; samples+=("$arg") ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
+if [[ -n $part && ${#samples[@]} -gt 0 ]]; then echo "A part is of every sample: name samples or a part, not both." >&2; exit 2; fi
 if [[ $native == false && $wasm == false && $page == false && $package == false && $replace == false ]]; then native=true wasm=true; fi
 
 shopt -s nullglob
@@ -71,6 +76,15 @@ publish_app() {
   rm -rf "$threads"
 }
 if [[ ${#samples[@]} == 0 ]]; then samples=(samples/*.mp4 samples/*.avi samples/*.webm); fi
+if [[ -n $part ]]; then
+  trailer=samples/sintel_trailer-480p.mp4 mine=() i=0
+  for s in "${samples[@]}"; do
+    if [[ $s == "$trailer" ]]; then n=1; else n=$((i % (parts - 1) + 2)); i=$((i + 1)); fi
+    if [[ $n == "$part" ]]; then mine+=("$s"); fi
+  done
+  echo "Part $part of $parts: ${#mine[@]} of ${#samples[@]} samples."
+  samples=("${mine[@]}")
+fi
 rejects=(samples/reject/*)
 noAac=(samples/no-aac/*)
 if [[ ${#samples[@]} == 0 ]]; then echo "No samples: run tools/make-samples.sh first." >&2; exit 1; fi
@@ -102,11 +116,11 @@ if [[ $wasm == true ]]; then
   done
   rm -rf out/wasm
   # The runtime's own notes (under Node, that it can't load its symbol file) come on stdout, starting MONO_WASM.
+  # What it says of each run comes on stderr, shown as it comes (a slow sample or a hang shows where it is) and kept.
   status=0
-  node tools/app-check.mjs "$publish/wwwroot" out/wasm "${samples[@]}" --reject "${rejects[@]}" --no-aac "${noAac[@]}" \
-    --native out/native 2> out/wasm-stderr.txt \
+  { node tools/app-check.mjs "$publish/wwwroot" out/wasm "${samples[@]}" --reject "${rejects[@]}" --no-aac "${noAac[@]}" \
+    --native out/native 2>&1 >&3 | tee out/wasm-stderr.txt >&2; } 3>&1 \
     | { grep -v '^MONO_WASM:' || true; } || status=$?
-  cat out/wasm-stderr.txt
   if [[ $status != 0 ]]; then echo "The WebAssembly run failed (above)." >&2; exit 1; fi
   # No FFmpeg assembly loaded at all, interpreted or AOT: none is in the bundle.
   if ! grep -qE '^No FFmpeg assembly loaded at all\.$' out/wasm-stderr.txt; then echo "The WebAssembly run failed or loaded FFmpeg (above)." >&2; exit 1; fi
