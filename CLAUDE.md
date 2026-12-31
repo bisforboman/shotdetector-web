@@ -48,7 +48,8 @@ it there, don't work around it).
   Such a run goes as any (on threads, split, kept to resume): each runtime's `VideoDecoder` from its range's keyframe,
   the threaded runtime's on the main thread (threads.js gives it the decoder imports).
 - **Samples**: a new one isolates one thing and is checked to really have it (ffprobe, `-bsf:v trace_headers`). ffmpeg
-  tags its test sources BT.601 (bt470bg): an untagged sample needs `setparams=...=unknown`.
+  tags its test sources BT.601 (bt470bg): an untagged sample needs `setparams=...=unknown`. Its random sources
+  (`cellauto`, `anoisesrc`) need a seed, or every CI job checks another file.
 - **FastYuv is LGPL-2.1**: it stays its own DLL/.wasm (no single-file output), its COPYING.LGPL is copied into every
   output (the core csproj), and it is replaced by rebuilding with `-p:FastYuvAssembly=<dll>`, not by swapping the
   published file (docs/decisions/2026-10-24-fastyuv-replaceable.md; `tools/check.sh replace aot` in CI).
@@ -175,7 +176,8 @@ differ.
   not whether `frameTimestamps` are there.
 - A stopped run is a file that ends there, for the detectors too: the adaptive ratio of the last frames is `None`, a
   cut FlashFilter's merge would decide on frames past the stop isn't there, and the threshold detector ends a fade-out
-  the stop falls in with a cut (`PostProcess`), as at a file's end.
+  the stop falls in with a cut (`PostProcess`), as at a file's end. Deinterlaced, the last frame (yadif has no next) can
+  be a cut of its own, as in FFmpeg's path on a file ending there.
 - A cut the page handles (`cutFrames`, `detectedCuts()`, the corrections, `Correct`'s starts) is a frame counted from 0
   as decoded (`DetectionResult.CutFrames`), not a shot's `startFrame` − 1 (a time × the average rate, another frame at
   a variable rate). A corrected list is ShotDetector 3.28.0's `LoadScenes(DetectionResult, cutFrames, options)`,
