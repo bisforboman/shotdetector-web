@@ -2002,3 +2002,18 @@ Rows finished, moved from [backlog.md](backlog.md), newest last.
     Playwright 1.65.0 (1.65.1's Chromium can't be downloaded there), Firefox left out: 319 steps passed, then the
     rotated MP4's run on threads didn't end within 15 minutes; picked alone, it and the files after it end in 3 to 5 s
     on threads and on two workers. CI's all tier ran the whole page check on 1.65.1.
+
+- The daily CI run over its 120 minutes
+  - Why: `ci.yml`'s daily run on `main` (every sample, every tier) has hit the job's `timeout-minutes: 120` and been
+    cancelled on most days since 2026-11-02; two passed since, 2026-11-07 (1 h 57 min) and 2026-11-09. On 2026-11-21 it
+    was cancelled in "WebAssembly check, interpreted" (every sample under Node, `SAMPLES` empty on a schedule), which
+    printed nothing for 1 h 43 min: by the passing run's time it looks like a run grown past its budget rather than a
+    hang, but nothing it prints shows which. So `main` hasn't been checked in full since 2026-11-09.
+  - Where: .github/workflows/ci.yml (the daily run's budget, or its tiers split across jobs); tools/check.sh's wasm
+    check (a line per sample, so a slow one or a hang shows where it is).
+  - Done when: the daily run passes on `main` within its limit, and the wasm check prints its progress.
+  - Not: fewer samples in the daily run.
+  - Status: Done (2026-12-31, the owner's choice through AskUserQuestion): the daily run is four jobs at once, `aot` and
+    `interpreted-1` to `-3`, each of the last a part of the samples (`tools/check.sh`'s `part=`). A run by hand on the
+    branch passed: 71, 60, 35 and 63 minutes, the parts' 129, 2593 and 2735 files the 5457 of every sample. The wasm
+    check's output comes as it runs, its failures again at the end. Pages' build, up to its whole 60 minutes, may take 90

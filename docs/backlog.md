@@ -97,31 +97,19 @@ daily CI run (2026-12-31).
   - Status: Open (2026-12-31: #170, open since 2026-11-13, traces a hang of the threaded runtime to a deadlock in the
     emscripten .NET 10 is built with; land it first, it may be this one's cause)
 
-- A deinterlaced run stopped at the same frame gives an extra shot, now and then
+- A stopped deinterlaced run's own cut on its last frame, and a sample that differs each time it is made
   - Why: the daily CI run of 2026-12-26 failed on `tone-cuts-320x240-25.mp4`'s `deinterlace-on` run, interpreted,
     resumed and stopped again at frame 318: its shots ended [302,317], [318,318], where the whole run has [302,318] and
-    the next from 319. The same commit's run of 2026-12-30, stopped at the same frame, gave one shot fewer, as it should.
-    So what a stopped run answers depends on timing, or on something else that isn't the file. A stopped deinterlaced
-    run's last frame is deinterlaced as a file's last (yadif has no next frame), so its scores can differ; that explains
-    a cut there, not why it comes only sometimes.
-  - Where: a repro first (the run in a loop: app-check.mjs's `checkResume`); then `Api`'s Stop and Resume and the core's
-    deinterlaced ranges, or ShotDetector (report it there), or app-check's `checkStopped`, if such a cut is allowed.
-  - Done when: the cause is known, and the run gives the same shots each time, or the check says why it needn't.
-  - Not: loosening the check before the cause is known.
+    the next from 319. The same commit passed on other days, because the sample isn't the same file: its last shot is
+    `cellauto` without a `random_seed`, so each job makes another (11, 13 and 15 shots in three jobs' `deinterlace-on`),
+    and only some have a cut just after the stop. A stopped deinterlaced run's last frame is deinterlaced as a file's
+    last (yadif has no next frame), so its scores differ from the whole run's, which `checkStopped` allows in the stats
+    but not in the shots: probably how the cut came a frame early.
+  - Where: tools/make-samples.sh (a seed for `cellauto`); app-check.mjs's `checkStopped`, on a sample that has the case.
+  - Done when: the sample's video is the same each time it is made, the cut's cause is confirmed on a file that shows
+    it, and the check either allows exactly that cut or the core is fixed.
+  - Not: only the seed, which would hide the case.
   - Status: Open
-
-- The daily CI run over its 120 minutes
-  - Why: `ci.yml`'s daily run on `main` (every sample, every tier) has hit the job's `timeout-minutes: 120` and been
-    cancelled on most days since 2026-11-02; two passed since, 2026-11-07 (1 h 57 min) and 2026-11-09. On 2026-11-21 it
-    was cancelled in "WebAssembly check, interpreted" (every sample under Node, `SAMPLES` empty on a schedule), which
-    printed nothing for 1 h 43 min: by the passing run's time it looks like a run grown past its budget rather than a
-    hang, but nothing it prints shows which. So `main` hasn't been checked in full since 2026-11-09.
-  - Where: .github/workflows/ci.yml (the daily run's budget, or its tiers split across jobs); tools/check.sh's wasm
-    check (a line per sample, so a slow one or a hang shows where it is).
-  - Done when: the daily run passes on `main` within its limit, and the wasm check prints its progress.
-  - Not: fewer samples in the daily run.
-  - Status: In progress (2026-12-31: four jobs at once, the wasm check's output as it comes; to be proved by a run by
-    hand on the branch)
 
 ## Waiting
 
