@@ -382,7 +382,9 @@ process.exit(failures.length > 0 ? 1 : 0);
 // and the minimum shot length (FlashFilter's merge decides a cut that late). (The threshold detector would also end a
 // fade-out the stop falls in with a cut, as at a file's end: no sample stops in one.) A deinterlaced run's last row may
 // differ too: yadif deinterlaces the last frame read with itself as the next, as a file's last; and so the adaptive
-// ratio of the row before the None ones, whose window reaches that frame.
+// ratio of the row before the None ones, whose window reaches that frame. Scored so, that last frame can be a cut the
+// whole run hasn't: a last shot of that one frame, as the FFmpeg path gives for a file ending there (2026-12-31, byte
+// for byte).
 async function checkStop(sample, video, run, options, whole, wholeStats) {
   const name = `${basename(sample)} ${run} stopped`;
   const half = Math.floor(video.frames / 2);
@@ -482,8 +484,6 @@ function checkStopped(name, video, result, statsCsv, whole, wholeStats, deinterl
   // The shots: the whole run's before the stop, the last one cut short there, but for a cut decided after it.
   const cuts = shots => shots.slice(1).map(s => s.startFrame);
   const lag = window + Math.ceil(0.6 * rate) + 1;
-  const kept = result.shots.slice(0, -1), last = result.shots.at(-1);
-  const prefix = JSON.stringify(kept) === JSON.stringify(whole.shots.slice(0, kept.length));
   // Where the stop is among the cuts: the last frame read's number, its stats row's Frame Number. A cut's number is the
   // frame's time at the average rate (scenedetect's), so at a variable rate it isn't the count of frames read: Elephants
   // Dream's 5736th frame is number 5656, its cuts 5683 and 5721 past the stop. The last shot ends there too: at the last
@@ -491,6 +491,11 @@ function checkStopped(name, video, result, statsCsv, whole, wholeStats, deinterl
   // 3.29.0, given every frame's timestamp), not at the count read over the average rate. At a constant rate the two are
   // the same, n.
   const stop = Number(ours.at(-1).split(',')[0]);
+  // Deinterlaced, a cut on the last frame that the whole run hasn't (above): the shots compared without it.
+  const own = deinterlaced && result.shots.length > 1 && result.shots.at(-1).startFrame === stop && !cuts(whole.shots).includes(stop);
+  const kept = result.shots.slice(0, own ? -2 : -1);
+  const last = own ? { ...result.shots.at(-2), endFrame: result.shots.at(-1).endFrame } : result.shots.at(-1);
+  const prefix = JSON.stringify(kept) === JSON.stringify(whole.shots.slice(0, kept.length));
   const cutShort = last.startFrame === whole.shots[kept.length]?.startFrame && last.endFrame === stop;
   const missed = cuts(whole.shots).filter(c => c > last.startFrame && c <= stop);
   if (!prefix || !cutShort || missed.some(c => c <= stop - lag)) {
@@ -504,7 +509,8 @@ function checkStopped(name, video, result, statsCsv, whole, wholeStats, deinterl
   console.error(`${name} at ${n} of ${whole.frameCount} frames${stop !== n ? ` (frame number ${stop})` : ''}: ${result.shots.length} shots, ` +
     `the whole run's ${kept.length} and the next cut short; ${ours.length - 1} stats rows, the whole run's` +
     `${window > 0 ? `, the adaptive ratio None in the last ${window}` : ''}` +
-    `${missed.length > 0 ? `; cuts decided after the stop: ${missed.join(', ')}` : ''}`);
+    `${missed.length > 0 ? `; cuts decided after the stop: ${missed.join(', ')}` : ''}` +
+    `${own ? '; a cut of its own on the last frame, deinterlaced as a file\'s last' : ''}`);
 }
 
 // How many shots scenedetect's save-html page (Shots.Html) has: the rows of its last table, the shots, but its header.

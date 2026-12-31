@@ -364,8 +364,11 @@ fi
 # 7 s of programme (low noise), 6 s of the tone again, under 19 s of four shots cut at 7, 9.4 and 12 s, a keyframe
 # every second, so that a split run's first range lies wholly inside the leading tone and the last inside the trailing
 # one. Trimmed (ShotDetector's TrimReferenceTone), the detection runs from 6 s to 13 s, its cuts at 7, 9.4 and 12 s.
+# cellauto draws at random unless seeded; with seed 36 the deinterlaced run app-check.mjs stops at frame 318 has a cut of
+# its own on its last frame (checkStopped), where x264 encodes as it did when the seed was chosen (its output differs
+# from CPU to CPU).
 t="$out/tone-cuts-320x240-25.mp4"
-enc -filter_complex "testsrc2=s=320x240:r=25:d=7[v0];mandelbrot=s=320x240:r=25,trim=duration=2.4[v1];testsrc=s=320x240:r=25:d=2.6[v2];cellauto=s=320x240:r=25,trim=duration=7[v3];[v0][v1][v2][v3]concat=n=4:v=1:a=0[v];$tone[a];anoisesrc=r=48000:a=0.02:d=7:seed=1[b];$tone[c];[a][b][c]concat=n=3:v=0:a=1,pan=stereo|c0=c0|c1=c0[s]" \
+enc -filter_complex "testsrc2=s=320x240:r=25:d=7[v0];mandelbrot=s=320x240:r=25,trim=duration=2.4[v1];testsrc=s=320x240:r=25:d=2.6[v2];cellauto=s=320x240:r=25:random_seed=36,trim=duration=7[v3];[v0][v1][v2][v3]concat=n=4:v=1:a=0[v];$tone[a];anoisesrc=r=48000:a=0.02:d=7:seed=1[b];$tone[c];[a][b][c]concat=n=3:v=0:a=1,pan=stereo|c0=c0|c1=c0[s]" \
   -map '[v]' -map '[s]' -c:v libx264 -pix_fmt yuv420p -x264-params keyint=25:min-keyint=25:scenecut=0 -c:a aac "$t"
 got=$("$fp" -v error -select_streams a -show_entries stream=codec_name,sample_rate,channels,duration -of csv=p=0 "$t")
 got+=" $("$fp" -v error -select_streams v -show_entries frame=key_frame -of csv=p=0 "$t" | grep -c '^1')"
