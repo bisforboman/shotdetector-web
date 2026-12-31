@@ -105,7 +105,7 @@ Two gaps found while bumping ManagedCodecs to 0.19.0 (#172), the owner's choice 
     check (a line per sample, so a slow one or a hang shows where it is).
   - Done when: the daily run passes on `main` within its limit, and the wasm check prints its progress.
   - Not: fewer samples in the daily run.
-  - Status: Open
+  - Status: In progress (2026-12-31)
 
 ## Waiting
 
