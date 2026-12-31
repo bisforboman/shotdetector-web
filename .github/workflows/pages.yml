@@ -24,7 +24,8 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # 40 to 60 minutes, by the runner: a limit of 60 cancelled deploys that were only slow (2026-11-22).
+    timeout-minutes: 90
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       # Sintel's trailer, the original's SHA-256: the same pin as ci.yml's (keep the two the same).
